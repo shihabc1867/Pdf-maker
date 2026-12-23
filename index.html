@@ -106,23 +106,37 @@ body{padding-bottom:110px}
 #edBox{flex:1;display:flex;align-items:center;justify-content:center;min-height:0}
 #edC{touch-action:none;max-width:100%}
 </style>
+<link rel="icon" href="icon-192.png">
+<style>body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}input,textarea,.w,.w *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.pv{display:flex;gap:8px;overflow-x:auto;margin:10px 0}.pv canvas,.pv img{height:240px;border:1px solid #999;background:#fff}#wmPv{display:block;max-width:100%;border:1px solid #999;background:#fff;margin-top:8px}</style>
 </head>
 <body>
 <main>
-<h1>PDF Toolkit</h1>
+<h1><img src="icon-192.png" alt="" style="height:1.6em;vertical-align:middle;border-radius:8px"> PDF Toolkit</h1>
 <button class="go" id="install" hidden style="margin:0 0 12px">📲 Install on this device</button>
 <nav role="tablist">
   <button role="tab" data-t="sc" aria-selected="true">Scan to PDF</button>
   <button role="tab" data-t="mk" aria-selected="false">Create PDF</button>
   <button role="tab" data-t="mg" aria-selected="false">Merge PDFs</button>
   <button role="tab" data-t="pg" aria-selected="false">Split / pages</button>
-  <button role="tab" data-t="ss" aria-selected="false">Searchable PDF</button>
+  <button role="tab" data-t="oc" aria-selected="false">Lens (select text)</button>
   <button role="tab" data-t="cp" aria-selected="false">Compress PDF</button>
   <button role="tab" data-t="zp" aria-selected="false">Make ZIP</button>
   <button role="tab" data-t="mc" aria-selected="false">Multicam video</button>
   <button role="tab" data-t="cg" aria-selected="false">Color grade</button>
-  <button role="tab" data-t="oc" aria-selected="false">Image to text</button>
 </nav>
+<details id="wm"><summary>💧 Watermark</summary>
+ <label class="chk"><input type="checkbox" id="wmOn"> Add watermark to created files</label>
+ <input type="text" id="wmText" placeholder="Watermark text">
+ <label class="chk"><input type="checkbox" class="wmP" value="tl"> Top left</label><label class="chk"><input type="checkbox" class="wmP" value="tr"> Top right</label>
+ <label class="chk"><input type="checkbox" class="wmP" value="bl"> Bottom left</label><label class="chk"><input type="checkbox" class="wmP" value="br"> Bottom right</label>
+ <label class="chk"><input type="checkbox" class="wmP" value="mid" checked> Center</label>
+ <label class="chk"><input type="checkbox" id="wmTilt" checked> Tilt the center text</label>
+ <label>Size</label><input type="range" id="wmSize" min="30" max="250" value="100">
+ <label>Opacity</label><input type="range" id="wmOp" min="5" max="100" value="30">
+ <label>Color (brightness)</label><input type="color" id="wmCol" value="#777777">
+ <canvas id="wmPv" width="300" height="420"></canvas>
+</details>
 
 <!-- ========== SCAN TO PDF ========== -->
 <section id="sc" class="on">
@@ -163,6 +177,8 @@ body{padding-bottom:110px}
 <section id="mk">
   <label>Choose images, Word (.docx) or .txt files</label>
   <input type="file" id="mkFiles" multiple accept="image/*,.docx,.txt">
+  <div class="row"><div><label>Character space</label><input type="range" id="csp" min="-1" max="15" step="0.5" value="0"></div>
+    <div><label>Line space</label><input type="range" id="lsp" min="1" max="3" step="0.1" value="1.6"></div></div>
   <label>Or type your text</label>
   <textarea id="mkText" placeholder="Type or paste text here..."></textarea>
   <ul id="mkList"></ul>
@@ -172,6 +188,7 @@ body{padding-bottom:110px}
     <div><label>Image color</label><select id="gray"><option value="0">Original</option><option value="1">Black &amp; white</option></select></div>
     <div><label>Page size</label><select id="fit"><option value="a4">A4 (image centered)</option><option value="img">Match image size</option></select></div>
   </div>
+  <div id="mkPv" class="pv"></div>
   <button class="go" id="mkGo">Create PDF</button>
 </section>
 
@@ -345,7 +362,7 @@ body{padding-bottom:110px}
 <section id="oc">
   <div class="btns">
     <button class="go" id="ocCam">📷 Camera</button>
-    <label class="go ghost">⬆ Upload image<input type="file" id="ocFile" accept="image/*" hidden></label>
+    <label class="go ghost">⬆ Upload image<input type="file" id="ocFile" accept="image/*" multiple hidden></label>
   </div>
   <label>Language</label>
   <select id="lang"><option value="eng">English</option><option value="ben+eng">Bengali + English</option><option value="ben">Bengali</option></select>
@@ -359,6 +376,7 @@ body{padding-bottom:110px}
   </div>
 </section>
 
+<div id="outPv" class="pv"></div>
 <div id="dock">
   <div id="fileBar" hidden>
     <span id="fbName"></span>
@@ -369,7 +387,7 @@ body{padding-bottom:110px}
   </div>
   <div id="status" role="status" hidden></div>
 </div>
-<p class="hint" style="text-align:center;margin-top:18px">App version <b id="appVer">v15</b> · <span id="jsOk">script not running ✖</span> · <button class="sm" id="hardRefresh">Refresh app</button></p>
+<p hidden>App version <b id="appVer">v15</b> · <span id="jsOk">script not running ✖</span> · <button class="sm" id="hardRefresh">Refresh app</button></p>
 </main>
 
 <!-- Live camera -->
@@ -417,7 +435,9 @@ body{padding-bottom:110px}
 
 <script>
 const $ = s => document.querySelector(s);
-const say = m => { const el = $('#status'); el.textContent = m || ''; el.hidden = !m; };
+let sayT; const say = m => { const el = $('#status'); clearTimeout(sayT); el.textContent = m || ''; el.hidden = !m; if (!m) return;
+  const x = document.createElement('button'); x.className = 'sm'; x.textContent = '✕'; x.setAttribute('aria-label', 'Close message'); x.style.marginLeft = '10px'; x.onclick = () => el.hidden = true; el.append(x);
+  if (/✔|ready|^Done|added|Rotated/i.test(m)) sayT = setTimeout(() => el.hidden = true, 4000); };
 window.addEventListener('error', e => say('Error: ' + e.message));
 window.addEventListener('unhandledrejection', e => say('Error: ' + ((e.reason && e.reason.message) || e.reason)));
 const sleep = () => new Promise(r => setTimeout(r));
@@ -431,7 +451,7 @@ const LIBS = {
   mammoth: {ok: () => window.mammoth, urls: ['https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js', 'https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js']},
   jszip: {ok: () => window.JSZip, urls: ['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js']},
   pdfjs: {ok: () => window.pdfjsLib, urls: ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'],
-    after: url => { pdfjsLib.GlobalWorkerOptions.workerSrc = url.replace('pdf.min.js', 'pdf.worker.min.js'); }},
+    after: async url => { const w = url.replace('pdf.min.js', 'pdf.worker.min.js'); pdfjsLib.GlobalWorkerOptions.workerSrc = w; await loadScript(w, 30000); }},
   fontkit: {ok: () => window.fontkit, urls: ['https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js', 'https://unpkg.com/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js']}
 };
 const libP = {};
@@ -452,7 +472,7 @@ function need(...names) {
       let used = '';
       for (const u of lib.urls) { try { await loadScript(u, 20000); if (lib.ok()) { used = u; break; } } catch (e) {} }
       if (!lib.ok()) { delete libP[n]; throw new Error('Could not download the "' + n + '" helper. Check your internet connection and try again.'); }
-      if (lib.after) lib.after(used);
+      if (lib.after) await lib.after(used);
       say('');
     })());
   }));
@@ -925,12 +945,12 @@ function imgToJpeg(it) {
   return {data: c.toDataURL('image/jpeg', .9), w, h};
 }
 function textToPages(text) { // text is drawn onto page images so any script renders correctly
-  const W = 1240, H = 1754, M = 100, fs = +$('#fs').value, lh = fs * 1.6, pgs = [];
+  const W = 1240, H = 1754, M = 100, fs = +$('#fs').value, lh = fs * +$('#lsp').value, pgs = [];
   let c, x, y;
   const newPage = () => {
     c = document.createElement('canvas'); c.width = W; c.height = H;
     x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
-    x.fillStyle = '#000'; x.font = `${fs}px ${FONT}`; x.textBaseline = 'top'; y = M; pgs.push(c);
+    x.fillStyle = '#000'; x.font = `${fs}px ${FONT}`; x.letterSpacing = $('#csp').value + 'px'; x.textBaseline = 'top'; y = M; pgs.push(c);
   };
   newPage();
   const put = s => { if (y + lh > H - M) newPage(); x.fillText(s, M, y); y += lh; };
@@ -1020,7 +1040,11 @@ async function runOcr(cv) {
   } catch (e) { say('Something went wrong: ' + e.message); }
 }
 $('#ocCam').onclick = () => openCamera(false, runOcr);
-$('#ocFile').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) { say('Loading image...'); runOcr(await fileToCanvas(f, 2400)); } };
+$('#ocFile').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
+  let bar = $('#ocThumbs'); if (!bar) { bar = document.createElement('div'); bar.id = 'ocThumbs'; bar.className = 'tabs'; $('#stage').before(bar); } bar.innerHTML = '';
+  const open = async f => { say('Loading image...'); await runOcr(await fileToCanvas(f, 2400)); };
+  if (fs.length > 1) fs.forEach((f, i) => { const b = document.createElement('button'); b.className = 'sm'; b.textContent = 'Image ' + (i + 1); b.onclick = () => open(f); bar.append(b); });
+  open(fs[0]); };
 $('#lang').onchange = () => { if (ocLast) runOcr(ocLast); };
 $('#ocCopy').onclick = async () => { await navigator.clipboard.writeText($('#ocOut').value); say('Copied ✔'); };
 $('#ocPdf').onclick = () => { $('#mkText').value = $('#ocOut').value; document.querySelector('[data-t=mk]').click(); say('Text added to the Create PDF tab.'); };
@@ -2031,6 +2055,101 @@ $('#hardRefresh').onclick = async () => {
   location.reload();
 };
 $('#jsOk').textContent = 'ready ✔';
+</script>
+<script>
+const wmOn = () => $('#wmOn').checked && $('#wmText').value.trim();
+function wmDraw(x, W, H) {
+  if (!wmOn()) return;
+  const t = $('#wmText').value.trim(), k = $('#wmSize').value / 100, u = Math.min(W, H), m = u * .03;
+  x.save(); x.globalAlpha = $('#wmOp').value / 100; x.fillStyle = $('#wmCol').value;
+  document.querySelectorAll('.wmP:checked').forEach(c => {
+    const p = c.value, mid = p === 'mid'; let s = u * (mid ? .14 : .04) * k;
+    x.font = `bold ${s}px ${FONT}`; const max = mid ? W * .95 : W * .46, tw = x.measureText(t).width;
+    if (tw > max) x.font = `bold ${s *= max / tw}px ${FONT}`;
+    x.save();
+    if (mid) { x.translate(W / 2, H / 2); if ($('#wmTilt').checked) x.rotate(-Math.atan2(H, W) * .8); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, 0, 0); }
+    else { x.textAlign = p[1] === 'l' ? 'left' : 'right'; x.textBaseline = p[0] === 't' ? 'top' : 'bottom'; x.fillText(t, p[1] === 'l' ? m : W - m, p[0] === 't' ? m : H - m); }
+    x.restore();
+  });
+  x.restore();
+}
+const mkCv = (w, h) => Object.assign(document.createElement('canvas'), {width: w, height: h});
+async function wmPdf(bytes) {
+  const d = await (await pdfLib()).PDFDocument.load(bytes), cache = {};
+  for (const p of d.getPages()) {
+    const {width: w, height: h} = p.getCropBox(), box = p.getCropBox(), key = w + 'x' + h;
+    if (!cache[key]) { const k = Math.min(2, 2000 / Math.max(w, h)), c = mkCv(w * k, h * k); wmDraw(c.getContext('2d'), c.width, c.height); cache[key] = await d.embedPng(c.toDataURL()); }
+    p.drawImage(cache[key], {x: box.x, y: box.y, width: w, height: h});
+  }
+  return d.save();
+}
+async function wmImg(blob, type) {
+  const im = await createImageBitmap(blob), c = mkCv(im.width, im.height), x = c.getContext('2d');
+  x.drawImage(im, 0, 0); wmDraw(x, c.width, c.height);
+  return new Promise(r => c.toBlob(r, type, .92));
+}
+async function wmFile(blob, name) {
+  if (/\.pdf$/i.test(name)) return new Blob([await wmPdf(await blob.arrayBuffer())], {type: 'application/pdf'});
+  if (/\.(png|jpe?g|webp)$/i.test(name)) return wmImg(blob, /png$/i.test(name) ? 'image/png' : /webp$/i.test(name) ? 'image/webp' : 'image/jpeg');
+  return blob;
+}
+async function preview(blob) {
+  const box = $('#outPv'); box.innerHTML = '';
+  if (/^(image|video)\//.test(blob.type)) { const e = document.createElement(blob.type[0] === 'i' ? 'img' : 'video'); e.src = URL.createObjectURL(blob); e.controls = true; e.style.maxHeight = '240px'; e.style.maxWidth = '100%'; return box.append(e); }
+  if (blob.type !== 'application/pdf') return;
+  const doc = await (await pdfjs()).getDocument({data: await blob.arrayBuffer()}).promise;
+  for (let i = 1; i <= Math.min(10, doc.numPages); i++) {
+    const p = await doc.getPage(i), v = p.getViewport({scale: 480 / p.getViewport({scale: 1}).height}), c = mkCv(v.width, v.height);
+    await p.render({canvasContext: c.getContext('2d'), viewport: v}).promise; box.append(c);
+  }
+}
+let wmStop = () => {};
+const rawDownload = download;
+download = async function (bytes, name, type = 'application/pdf') {
+  let blob = bytes instanceof Blob ? bytes : new Blob([bytes], {type});
+  wmStop();
+  try {
+    if (wmOn()) {
+      if (/\.zip$/i.test(name)) {
+        await need('jszip'); const z = await JSZip.loadAsync(blob);
+        for (const f of Object.values(z.files)) if (!f.dir) z.file(f.name, await wmFile(await f.async('blob'), f.name));
+        blob = await z.generateAsync({type: 'blob', compression: 'DEFLATE'});
+      } else blob = await wmFile(blob, name);
+    }
+  } catch (e) { say('Watermark could not be added: ' + e.message); }
+  rawDownload(blob, name, blob.type);
+  preview(blob).catch(() => {});
+};
+// videos: record a copy of the canvas with the watermark on it
+const rawCapture = HTMLCanvasElement.prototype.captureStream;
+if (rawCapture) HTMLCanvasElement.prototype.captureStream = function (fps) {
+  if (!wmOn()) return rawCapture.call(this, fps);
+  const src = this, c = mkCv(src.width, src.height), x = c.getContext('2d'); let id;
+  const tick = () => { x.drawImage(src, 0, 0, c.width, c.height); wmDraw(x, c.width, c.height); id = requestAnimationFrame(tick); };
+  wmStop(); tick(); wmStop = () => cancelAnimationFrame(id);
+  return rawCapture.call(c, fps);
+};
+function wmPreview() {
+  const c = $('#wmPv'), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = '#ddd'; for (let y = 50; y < 380; y += 24) x.fillRect(30, y, 240, 8);
+  wmDraw(x, c.width, c.height);
+}
+let mkT;
+function mkPreview() {
+  clearTimeout(mkT); mkT = setTimeout(async () => {
+    const box = $('#mkPv'), all = [...items], text = $('#mkText').value, urls = [];
+    if (text.trim()) all.push({kind: 'text', text});
+    for (const it of all) { if (urls.length >= 6) break; urls.push(...(it.kind === 'img' ? [imgToJpeg(it).data] : textToPages(it.text))); }
+    const out = [];
+    for (const u of urls.slice(0, 6)) { const im = new Image(); im.src = u; await im.decode(); const c = mkCv(im.width * 480 / im.height, 480), x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height); wmDraw(x, c.width, c.height); out.push(c); }
+    box.replaceChildren(...out);
+  }, 250);
+}
+const rawDrawMk = drawMk; drawMk = () => { rawDrawMk(); mkPreview(); };
+$('#mk').addEventListener('input', mkPreview); $('#mk').addEventListener('change', mkPreview); $('#mkList').addEventListener('click', mkPreview);
+$('#wm').addEventListener('input', () => { wmPreview(); mkPreview(); });
+$('#wm').addEventListener('toggle', wmPreview);
+document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => $('#outPv').innerHTML = ''));
 </script>
 </body>
 </html>
