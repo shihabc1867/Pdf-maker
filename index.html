@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PDF Toolkit</title>
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon17-192.png">
 <meta name="theme-color" content="#0f6b63">
 <script>
 (function () {
@@ -106,13 +106,13 @@ body{padding-bottom:110px}
 #edBox{flex:1;display:flex;align-items:center;justify-content:center;min-height:0}
 #edC{touch-action:none;max-width:100%}
 </style>
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="icon17-192.png">
 <style>body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}input,textarea,.w,.w *{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .pv{display:flex;gap:8px;overflow-x:auto;margin:10px 0}.pv canvas,.pv img{height:240px;border:1px solid #999;background:#fff}#wmPv{display:block;max-width:100%;border:1px solid #999;background:#fff;margin-top:8px}</style>
 </head>
 <body>
 <main>
-<h1><img src="icon-192.png" alt="" style="height:1.6em;vertical-align:middle;border-radius:8px"> PDF Toolkit</h1>
+<h1><img src="icon17-192.png" alt="" style="height:1.6em;vertical-align:middle;border-radius:8px"> PDF Toolkit</h1>
 <button class="go" id="install" hidden style="margin:0 0 12px">📲 Install on this device</button>
 <nav role="tablist">
   <button role="tab" data-t="sc" aria-selected="true">Scan to PDF</button>
@@ -177,8 +177,8 @@ body{padding-bottom:110px}
 <section id="mk">
   <label>Choose images, Word (.docx) or .txt files</label>
   <input type="file" id="mkFiles" multiple accept="image/*,.docx,.txt">
-  <div class="row"><div><label>Character space</label><input type="range" id="csp" min="-1" max="15" step="0.5" value="0"></div>
-    <div><label>Line space</label><input type="range" id="lsp" min="1" max="3" step="0.1" value="1.6"></div></div>
+  <div class="row"><div><label>Character space</label><div class="pair"><input type="range" id="csp" min="-1" max="15" step="0.5" value="0"><input type="number" id="cspN" min="-1" max="15" step="0.5" value="0" inputmode="decimal" aria-label="Character space number"></div></div>
+    <div><label>Line space</label><div class="pair"><input type="range" id="lsp" min="1" max="3" step="0.1" value="1.6"><input type="number" id="lspN" min="1" max="3" step="0.1" value="1.6" inputmode="decimal" aria-label="Line space number"></div></div></div>
   <label>Or type your text</label>
   <textarea id="mkText" placeholder="Type or paste text here..."></textarea>
   <ul id="mkList"></ul>
@@ -484,7 +484,7 @@ const pdfjs = async () => { await need('pdfjs'); return window.pdfjsLib; };
 // ---------- Install (PWA) ----------
 if ('serviceWorker' in navigator) {
   const hadController = !!navigator.serviceWorker.controller; let reloaded = false;
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(r => { r.update(); document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update(); }); }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded) { reloaded = true; location.reload(); } });
 }
 let deferredInstall;
@@ -1036,7 +1036,7 @@ async function runOcr(cv) {
       s.style.cssText = `left:calc(var(--k)*${b.x0}px);top:calc(var(--k)*${b.y0}px);width:calc(var(--k)*${b.x1 - b.x0}px);height:calc(var(--k)*${hpx}px);font-size:calc(var(--k)*${hpx * .85}px)`;
       wrap.append(s);
     });
-    say('Done. Press and hold on a word in the picture to select and copy text.');
+    say('Done. Drag across words in the picture to select, then tap Copy.');
   } catch (e) { say('Something went wrong: ' + e.message); }
 }
 $('#ocCam').onclick = () => openCamera(false, runOcr);
@@ -2150,6 +2150,49 @@ $('#mk').addEventListener('input', mkPreview); $('#mk').addEventListener('change
 $('#wm').addEventListener('input', () => { wmPreview(); mkPreview(); });
 $('#wm').addEventListener('toggle', wmPreview);
 document.querySelectorAll('nav button').forEach(b => b.addEventListener('click', () => $('#outPv').innerHTML = ''));
+</script>
+<style>#stage .w{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;cursor:text}#stage .w.sel{background:rgba(30,120,255,.4)}#lensCopy{width:100%;margin:8px 0}</style>
+<script>
+['#csp', '#lsp'].forEach(id => {
+  const r = $(id), n = $(id + 'N');
+  r.addEventListener('input', () => n.value = r.value);
+  n.addEventListener('input', () => { if (n.value !== '' && +n.value >= +r.min && +n.value <= +r.max) r.value = n.value; });
+  n.addEventListener('change', () => { if (n.value !== '') r.value = n.value; n.value = r.value; r.dispatchEvent(new Event('input', {bubbles: true})); });
+});
+// Lens: drag from one word to another to select
+const lensBtn = Object.assign(document.createElement('button'), {id: 'lensCopy', className: 'go', textContent: 'Copy selected text', hidden: true});
+$('#stage').after(lensBtn);
+let lensFrom = -1, lensText = '';
+const words = () => [...$('#stage').querySelectorAll('.w')];
+function nearest(e, list) {
+  let best = -1, min = Infinity;
+  list.forEach((w, i) => { const r = w.getBoundingClientRect(), d = Math.max(r.left - e.clientX, 0, e.clientX - r.right) + 3 * Math.max(r.top - e.clientY, 0, e.clientY - r.bottom); if (d < min) { min = d; best = i; } });
+  return best;
+}
+function lensMark(to) {
+  const list = words(), a = Math.min(lensFrom, to), b = Math.max(lensFrom, to); let prev = null; lensText = '';
+  list.forEach((w, i) => {
+    const on = i >= a && i <= b; w.classList.toggle('sel', on); if (!on) return;
+    const r = w.getBoundingClientRect();
+    if (prev) lensText += Math.abs((r.top + r.bottom) - (prev.top + prev.bottom)) / 2 > prev.height * .6 ? '\n' : ' ';
+    lensText += w.textContent.trim(); prev = r;
+  });
+  lensBtn.hidden = !lensText;
+}
+$('#stage').addEventListener('pointerdown', e => {
+  if (!e.target.closest('.w')) { words().forEach(w => w.classList.remove('sel')); lensBtn.hidden = true; return; }
+  e.preventDefault(); $('#stage').setPointerCapture(e.pointerId); lensFrom = nearest(e, words()); lensMark(lensFrom);
+});
+$('#stage').addEventListener('pointermove', e => { if (lensFrom >= 0) lensMark(nearest(e, words())); });
+['pointerup', 'pointercancel'].forEach(t => $('#stage').addEventListener(t, () => lensFrom = -1));
+new MutationObserver(() => { if (!$('#stage .sel')) lensBtn.hidden = true; }).observe($('#stage'), {childList: true});
+async function lensCopy() {
+  try { await navigator.clipboard.writeText(lensText); }
+  catch (e) { const t = document.createElement('textarea'); t.value = lensText; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+  say('Copied ✔');
+}
+lensBtn.onclick = lensCopy;
+document.addEventListener('copy', e => { if (lensText && !lensBtn.hidden && $('#oc').classList.contains('on') && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.clipboardData.setData('text/plain', lensText); e.preventDefault(); } });
 </script>
 </body>
 </html>
